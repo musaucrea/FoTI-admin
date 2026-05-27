@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  collection, getDocs, query, where, orderBy, doc, updateDoc, serverTimestamp, getDoc,
+  collection, getDocs, query, where, doc, updateDoc, serverTimestamp, getDoc,
 } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 
@@ -35,18 +35,21 @@ export default function ToursPage() {
   const loadTours = async () => {
     setLoading(true);
     try {
-      let q;
-      if (tab === 'all') {
-        q = query(collection(db, 'tours'), orderBy('createdAt', 'desc'));
-      } else {
-        q = query(
-          collection(db, 'tours'),
-          where('status', '==', tab),
-          orderBy(tab === 'pending' ? 'submittedAt' : 'updatedAt', tab === 'pending' ? 'asc' : 'desc'),
-        );
-      }
+      // Avoid orderBy+where compound queries that need composite Firestore indexes.
+      // Filter by status client-side and sort after fetching.
+      const q = tab === 'all'
+        ? query(collection(db, 'tours'))
+        : query(collection(db, 'tours'), where('status', '==', tab));
+
       const snap = await getDocs(q);
-      const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      let data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+      // Sort client-side
+      data = data.sort((a, b) => {
+        const aTs = (tab === 'pending' ? a.submittedAt : a.updatedAt || a.createdAt)?.seconds ?? 0;
+        const bTs = (tab === 'pending' ? b.submittedAt : b.updatedAt || b.createdAt)?.seconds ?? 0;
+        return tab === 'pending' ? aTs - bTs : bTs - aTs;
+      });
 
       // Enrich with student name
       const enriched = await Promise.all(data.map(async (t) => {
