@@ -47,7 +47,7 @@ export default function LoginPage() {
               type="email"
               value={email}
               onChange={e => setEmail(e.target.value)}
-              placeholder="lecturer@foti.test"
+              placeholder="you@foundationsoftourism.com"
               required
               autoFocus
             />

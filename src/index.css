@@ -134,6 +134,9 @@ tr:hover td { background: #F9FAFB; }
 .badge-red     { background: var(--danger-pale);color: var(--danger); }
 .badge-blue    { background: var(--info-pale);  color: var(--info); }
 .badge-gray    { background: #F3F4F6; color: var(--text-muted); }
+.badge-purple  { background: #EDE9FE; color: #4C1D95; }
+.badge-orange  { background: #FFF7ED; color: #C2410C; }
+.sidebar-user span { display: block; }
 
 /* ── Buttons ─────────────────────────────────────────── */
 .btn {

@@ -10,60 +10,109 @@ const fmtDate = (ts) => {
   return d.toLocaleDateString('en-KE', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-export default function StudentsPage() {
-  const [tab, setTab]         = useState('unverified');
-  const [students, setStudents] = useState([]);
-  const [loading, setLoading]   = useState(true);
-  const [actionId, setActionId] = useState(null);
-  const [search, setSearch]     = useState('');
+const TABS = [
+  { id: 'unverified', label: '⏳ Pending', roleFilter: null, verifiedFilter: false },
+  { id: 'verified',   label: '✅ Verified', roleFilter: null, verifiedFilter: true },
+  { id: 'students',   label: '🎓 Students', roleFilter: 'student', verifiedFilter: null },
+  { id: 'companies',  label: '🏢 Tour Companies', roleFilter: 'tour_company', verifiedFilter: null },
+  { id: 'all',        label: '👥 All', roleFilter: null, verifiedFilter: null },
+];
 
-  useEffect(() => { load(); }, [tab]);
+export default function StudentsPage() {
+  const [activeTab, setActiveTab] = useState('unverified');
+  const [records, setRecords]     = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [actionId, setActionId]   = useState(null);
+  const [search, setSearch]       = useState('');
+
+  useEffect(() => { load(); }, [activeTab]);
 
   const load = async () => {
     setLoading(true);
     try {
-      const q = tab === 'all'
-        ? query(collection(db, 'users'), where('role', '==', 'student'))
-        : query(collection(db, 'users'), where('role', '==', 'student'), where('isVerified', '==', tab === 'verified'));
+      const tabConf = TABS.find(t => t.id === activeTab);
+      let q;
+
+      if (activeTab === 'unverified') {
+        // Pending: both students AND tour companies that are unverified
+        // Firestore doesn't support OR queries on different fields, so fetch both
+        const [studSnap, compSnap] = await Promise.all([
+          getDocs(query(collection(db, 'users'), where('role', '==', 'student'), where('isVerified', '==', false))),
+          getDocs(query(collection(db, 'users'), where('role', '==', 'tour_company'), where('isVerified', '==', false))),
+        ]);
+        const combined = [
+          ...studSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+          ...compSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+        ].sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
+        setRecords(combined);
+        setLoading(false);
+        return;
+      }
+
+      if (tabConf?.roleFilter) {
+        q = query(collection(db, 'users'), where('role', '==', tabConf.roleFilter));
+      } else if (activeTab === 'verified') {
+        // Verified students + companies
+        const [studSnap, compSnap] = await Promise.all([
+          getDocs(query(collection(db, 'users'), where('role', '==', 'student'), where('isVerified', '==', true))),
+          getDocs(query(collection(db, 'users'), where('role', '==', 'tour_company'), where('isVerified', '==', true))),
+        ]);
+        const combined = [
+          ...studSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+          ...compSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+        ].sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
+        setRecords(combined);
+        setLoading(false);
+        return;
+      } else {
+        // All: students + tour companies
+        const [studSnap, compSnap] = await Promise.all([
+          getDocs(query(collection(db, 'users'), where('role', '==', 'student'))),
+          getDocs(query(collection(db, 'users'), where('role', '==', 'tour_company'))),
+        ]);
+        const combined = [
+          ...studSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+          ...compSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+        ].sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0));
+        setRecords(combined);
+        setLoading(false);
+        return;
+      }
+
       const snap = await getDocs(q);
-      setStudents(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setRecords(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     } catch (err) { console.error(err); }
     finally { setLoading(false); }
   };
 
-  const toggleVerify = async (student) => {
-    setActionId(student.id);
+  const toggleVerify = async (record) => {
+    setActionId(record.id);
     try {
-      const newValue = !student.isVerified;
-      await updateDoc(doc(db, 'users', student.id), {
+      const newValue = !record.isVerified;
+      await updateDoc(doc(db, 'users', record.id), {
         isVerified: newValue,
         updatedAt: serverTimestamp(),
       });
-      setStudents(prev => prev.map(s =>
-        s.id === student.id ? { ...s, isVerified: newValue } : s,
-      ));
-    } catch (err) { console.error(err); }
+      setRecords(prev => prev.map(r => r.id === record.id ? { ...r, isVerified: newValue } : r));
+    } catch (err) { alert(err.message); }
     finally { setActionId(null); }
   };
 
-  const filtered = students.filter(s =>
-    !search ||
-    s.fullName?.toLowerCase().includes(search.toLowerCase()) ||
-    s.email?.toLowerCase().includes(search.toLowerCase()) ||
-    s.university?.toLowerCase().includes(search.toLowerCase()),
-  );
-
   const initials = (name) => (name || '?').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
+
+  const filtered = records.filter(r =>
+    !search ||
+    r.fullName?.toLowerCase().includes(search.toLowerCase()) ||
+    r.companyName?.toLowerCase().includes(search.toLowerCase()) ||
+    r.email?.toLowerCase().includes(search.toLowerCase()) ||
+    r.university?.toLowerCase().includes(search.toLowerCase()),
+  );
 
   return (
     <div>
       <div className="tabs">
-        {[
-          { id: 'unverified', label: '⏳ Pending Verification' },
-          { id: 'verified',   label: '✅ Verified' },
-          { id: 'all',        label: '👥 All Students' },
-        ].map(t => (
-          <button key={t.id} className={`tab${tab === t.id ? ' active' : ''}`} onClick={() => setTab(t.id)}>
+        {TABS.map(t => (
+          <button key={t.id} className={`tab${activeTab === t.id ? ' active' : ''}`} onClick={() => setActiveTab(t.id)}>
             {t.label}
           </button>
         ))}
@@ -72,12 +121,12 @@ export default function StudentsPage() {
       <div className="card">
         <div className="card-header">
           <span className="card-title">
-            {tab === 'unverified' ? 'Students Pending Verification' : tab === 'verified' ? 'Verified Students' : 'All Students'}
+            {TABS.find(t => t.id === activeTab)?.label.replace(/^[^ ]+ /, '')}
           </span>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <input
               className="search-input"
-              placeholder="Search students…"
+              placeholder="Search name, email, university…"
               value={search}
               onChange={e => setSearch(e.target.value)}
             />
@@ -91,7 +140,9 @@ export default function StudentsPage() {
             ? (
               <div className="empty-state">
                 <div className="empty-state-icon">🎓</div>
-                <div className="empty-state-text">No {tab === 'all' ? '' : tab} students found</div>
+                <div className="empty-state-text">
+                  {activeTab === 'unverified' ? 'No pending verifications — all caught up!' : 'No records found'}
+                </div>
               </div>
             )
             : (
@@ -99,43 +150,49 @@ export default function StudentsPage() {
                 <table>
                   <thead>
                     <tr>
-                      <th>Student</th>
-                      <th>University</th>
+                      <th>Name / Company</th>
+                      <th>Type</th>
+                      <th>University / Reg No</th>
                       <th>Joined</th>
                       <th>Tours</th>
-                      <th>Bookings</th>
                       <th>Status</th>
                       <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map(s => (
-                      <tr key={s.id}>
+                    {filtered.map(r => (
+                      <tr key={r.id}>
                         <td>
                           <div className="user-cell">
-                            <div className="avatar">{initials(s.fullName)}</div>
+                            <div className="avatar">{initials(r.companyName || r.fullName)}</div>
                             <div>
-                              <div style={{ fontWeight: 600 }}>{s.fullName || '—'}</div>
-                              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{s.email}</div>
+                              <div style={{ fontWeight: 600 }}>{r.companyName || r.fullName || '—'}</div>
+                              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{r.email}</div>
                             </div>
                           </div>
                         </td>
-                        <td>{s.university || '—'}</td>
-                        <td>{fmtDate(s.createdAt)}</td>
-                        <td>{s.totalTours || 0}</td>
-                        <td>{s.totalBookings || 0}</td>
                         <td>
-                          <span className={`badge ${s.isVerified ? 'badge-green' : 'badge-gold'}`}>
-                            {s.isVerified ? '✓ Verified' : '⏳ Pending'}
+                          <span className={`badge ${r.role === 'tour_company' ? 'badge-orange' : 'badge-green'}`}>
+                            {r.role === 'tour_company' ? '🏢 Company' : '🎓 Student'}
+                          </span>
+                        </td>
+                        <td style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                          {r.university || r.businessRegNo || '—'}
+                        </td>
+                        <td>{fmtDate(r.createdAt)}</td>
+                        <td>{r.totalTours || 0}</td>
+                        <td>
+                          <span className={`badge ${r.isVerified ? 'badge-green' : 'badge-gold'}`}>
+                            {r.isVerified ? '✓ Verified' : '⏳ Pending'}
                           </span>
                         </td>
                         <td>
                           <button
-                            className={`btn btn-sm ${s.isVerified ? 'btn-outline' : 'btn-primary'}`}
-                            onClick={() => toggleVerify(s)}
-                            disabled={actionId === s.id}
+                            className={`btn btn-sm ${r.isVerified ? 'btn-outline' : 'btn-primary'}`}
+                            onClick={() => toggleVerify(r)}
+                            disabled={actionId === r.id}
                           >
-                            {actionId === s.id ? '…' : s.isVerified ? 'Unverify' : '✓ Verify'}
+                            {actionId === r.id ? '…' : r.isVerified ? 'Unverify' : '✓ Verify'}
                           </button>
                         </td>
                       </tr>
