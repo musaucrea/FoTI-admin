@@ -144,8 +144,15 @@ tr:hover td { background: #F9FAFB; }
   padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
   cursor: pointer; border: none; transition: opacity .15s, transform .1s;
 }
-.btn:hover   { opacity: .88; }
-.btn:active  { transform: scale(.97); }
+.btn:not(:disabled):hover   { opacity: .88; }
+.btn:not(:disabled):active  { transform: scale(.97); }
+/* A disabled button must not look or feel like a live one. Without this it kept
+   its full colour and still dimmed/scaled on click, so admins tapped a dead
+   control and read it as the button being broken. */
+.btn:disabled {
+  background: none; border: 1px solid var(--border);
+  color: var(--text-muted); cursor: not-allowed; opacity: 1;
+}
 .btn-primary { background: var(--green); color: #fff; }
 .btn-gold    { background: var(--gold);  color: #fff; }
 .btn-danger  { background: var(--danger); color: #fff; }

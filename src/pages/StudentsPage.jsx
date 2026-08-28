@@ -89,8 +89,12 @@ export default function StudentsPage() {
     setActionId(record.id);
     try {
       const newValue = !record.isVerified;
+      // verificationStatus drives the Verifications queue. Flipping only
+      // isVerified here left people verified on this page but still sitting in
+      // that queue forever, with the two pages disagreeing about the same account.
       await updateDoc(doc(db, 'users', record.id), {
         isVerified: newValue,
+        verificationStatus: newValue ? 'verified' : 'pending',
         updatedAt: serverTimestamp(),
       });
       setRecords(prev => prev.map(r => r.id === record.id ? { ...r, isVerified: newValue } : r));

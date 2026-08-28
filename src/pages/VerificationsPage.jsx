@@ -10,7 +10,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  collection, getDocs, query, where, doc, updateDoc, serverTimestamp,
+  collection, getDocs, query, where, doc, serverTimestamp, writeBatch,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 
@@ -37,7 +37,29 @@ const HOTEL_VERIFICATION = [
   { key: 'payoutAccount',   label: 'M-Pesa / bank payout account', type: 'text' },
 ];
 
-const specFor = (role) => (role === 'hotel' ? HOTEL_VERIFICATION : TOUR_COMPANY_VERIFICATION);
+// Student guides are people, not businesses: they are vetted on their enrolment
+// by their FoTI lecturer, not on trade licences. A student cannot obtain a TRA
+// operator licence, business registration or public liability cover, so reviewing
+// them against the tour-company spec left them permanently unverifiable.
+// Both required fields are captured at registration, and the documents are
+// optional on purpose — students have no upload screen in the app.
+const STUDENT_VERIFICATION = [
+  { key: 'university',    label: 'University / institution', type: 'text', required: true },
+  { key: 'studentId',     label: 'Student number', type: 'text', required: true },
+  { key: 'studentIdDoc',  label: 'Student ID or enrolment letter', type: 'file' },
+  { key: 'nationalIdDoc', label: 'National ID or passport', type: 'file' },
+  { key: 'payoutAccount', label: 'M-Pesa payout account', type: 'text' },
+];
+
+const specFor = (role) => {
+  if (role === 'hotel') return HOTEL_VERIFICATION;
+  if (role === 'student') return STUDENT_VERIFICATION;
+  return TOUR_COMPANY_VERIFICATION;
+};
+
+// A student's enrolment details live on the profile itself, not in the
+// verification map that an uploader would fill in.
+const valueFor = (item, key) => (item.verification || {})[key] ?? item[key] ?? null;
 
 const ROLE_LABEL = {
   hotel:        { text: 'Hotel / Homestay', cls: 'badge-blue' },
@@ -64,12 +86,17 @@ export default function VerificationsPage() {
   const load = async () => {
     setLoading(true);
     try {
-      const snap = await getDocs(query(
-        collection(db, 'users'),
-        where('verificationStatus', '==', 'pending'),
-      ));
+      // Documents are no longer kept on the public profile — the app moved them
+      // into the private supplier_verifications collection. Reading only the
+      // user document showed every submitted file as "not provided".
+      const [snap, verificationSnap] = await Promise.all([
+        getDocs(query(collection(db, 'users'), where('verificationStatus', '==', 'pending'))),
+        getDocs(collection(db, 'supplier_verifications')),
+      ]);
+      const privateByUid = new Map(verificationSnap.docs.map(d => [d.id, d.data()]));
       const data = snap.docs
         .map(d => ({ uid: d.id, ...d.data() }))
+        .map(u => ({ ...u, verification: privateByUid.get(u.uid) || u.verification || {} }))
         .sort((a, b) =>
           (b.verification?.submittedAt?.seconds || 0) - (a.verification?.submittedAt?.seconds || 0));
       setItems(data);
@@ -83,13 +110,22 @@ export default function VerificationsPage() {
   const review = async (uid, approve, reviewNote = '') => {
     setActing(uid);
     try {
-      await updateDoc(doc(db, 'users', uid), {
-        verificationStatus: approve ? 'verified' : 'rejected',
+      const status = approve ? 'verified' : 'rejected';
+      // Both records move together: the profile drives badges and access, the
+      // private document drives the app's review queue. Updating only the
+      // profile left the account sitting in the mobile queue after a decision.
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', uid), {
+        verificationStatus: status,
         isVerified: !!approve,
-        'verification.reviewNote': reviewNote,
-        'verification.reviewedAt': serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      batch.set(doc(db, 'supplier_verifications', uid), {
+        status,
+        reviewNote,
+        reviewedAt: serverTimestamp(),
+      }, { merge: true });
+      await batch.commit();
       setItems(prev => prev.filter(i => i.uid !== uid));
       closeModal();
     } catch (err) {
@@ -132,7 +168,12 @@ export default function VerificationsPage() {
               const v = item.verification || {};
               const spec = specFor(item.role);
               const role = ROLE_LABEL[item.role] || { text: item.role || '—', cls: 'badge-gray' };
-              const awaitingDocs = !v.submittedAt;
+              const isStudent = item.role === 'student';
+              // Businesses are approved on documents they submitted. Students have
+              // no upload step — they are vetted by their lecturer — so waiting on
+              // a submission would keep them pending forever.
+              const missing = spec.filter(f => f.required && !valueFor(item, f.key));
+              const awaitingDocs = isStudent ? missing.length > 0 : !v.submittedAt;
               const busy = acting === item.uid;
 
               return (
@@ -157,14 +198,51 @@ export default function VerificationsPage() {
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
                       <span className={`badge ${role.cls}`}>{role.text}</span>
                       <span className="badge badge-gold">
-                        {awaitingDocs ? 'Awaiting docs' : `Submitted ${fmtDate(v.submittedAt)}`}
+                        {isStudent
+                          ? (awaitingDocs ? 'Enrolment details missing' : 'Ready to review')
+                          : awaitingDocs ? 'Awaiting docs' : `Submitted ${fmtDate(v.submittedAt)}`}
                       </span>
                     </div>
                   </div>
 
                   <div style={{ height: 1, background: 'var(--border)', margin: '14px 0' }} />
 
-                  {awaitingDocs ? (
+                  {isStudent ? (
+                    <>
+                      <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 10 }}>
+                        Student guide — verified on enrolment once their lecturer confirms
+                        them. No trade licences apply.
+                      </div>
+                      <div className="table-wrap">
+                        <table>
+                          <tbody>
+                            {spec.map(f => {
+                              const val = valueFor(item, f.key);
+                              return (
+                                <tr key={f.key}>
+                                  <td style={{ color: 'var(--text-muted)', fontSize: 12, width: '55%' }}>
+                                    {f.label}{f.required ? ' *' : ''}
+                                  </td>
+                                  <td>
+                                    {!val ? (
+                                      <span style={{ color: 'var(--text-muted)' }}>— not provided</span>
+                                    ) : f.type === 'file' ? (
+                                      <a href={val} target="_blank" rel="noopener noreferrer"
+                                         style={{ fontWeight: 600 }}>
+                                        View document ↗
+                                      </a>
+                                    ) : (
+                                      <span style={{ fontWeight: 600 }}>{val}</span>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  ) : awaitingDocs ? (
                     <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
                       Registered, but hasn't uploaded documents yet — nothing to review.
                       They stay pending and cannot publish listings until verified.
@@ -208,13 +286,25 @@ export default function VerificationsPage() {
                     >
                       Send back
                     </button>
+                    {/* Nothing submitted means nothing to review, so approving is
+                        blocked. Say that on the button itself — a green "Verify
+                        business" reads as clickable and leaves the admin tapping
+                        a dead control. */}
                     <button
                       className="btn btn-primary btn-sm"
                       disabled={busy || awaitingDocs}
-                      title={awaitingDocs ? 'They have not submitted documents yet' : ''}
+                      title={awaitingDocs
+                        ? (isStudent
+                          ? 'Their enrolment details are incomplete'
+                          : 'They have not submitted documents yet')
+                        : ''}
                       onClick={() => review(item.uid, true)}
                     >
-                      {busy ? 'Saving…' : '✅ Verify business'}
+                      {busy
+                        ? 'Saving…'
+                        : awaitingDocs
+                          ? (isStudent ? 'Enrolment incomplete' : 'Awaiting documents')
+                          : isStudent ? '✅ Verify student' : '✅ Verify business'}
                     </button>
                   </div>
                 </div>
