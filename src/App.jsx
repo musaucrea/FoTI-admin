@@ -12,9 +12,9 @@ import ActivityPage from './pages/ActivityPage';
 import StaffPage from './pages/StaffPage';
 import VerificationsPage from './pages/VerificationsPage';
 import Sidebar from './components/Sidebar';
+import { OTP_BACKEND } from './config';
 
 const ALLOWED_ROLES = ['lecturer', 'admin', 'super_admin'];
-const OTP_BACKEND   = 'https://foti-tours.vercel.app';
 const OTP_LENGTH    = 6;
 const RESEND_SECS   = 60;
 

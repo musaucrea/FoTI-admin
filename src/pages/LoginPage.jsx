@@ -1,16 +1,20 @@
 import React, { useState } from 'react';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 import { auth } from '../firebase';
+import ResetPassword from './ResetPassword';
 
 export default function LoginPage() {
   const [email, setEmail]     = useState('');
   const [password, setPassword] = useState('');
   const [error, setError]     = useState('');
   const [loading, setLoading] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [notice, setNotice]   = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setNotice('');
     setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email, password);
@@ -22,6 +26,22 @@ export default function LoginPage() {
       setLoading(false);
     }
   };
+
+  if (resetting) {
+    return (
+      <ResetPassword
+        initialEmail={email}
+        onCancel={() => setResetting(false)}
+        onDone={(resetEmail) => {
+          setEmail(resetEmail);
+          setPassword('');
+          setError('');
+          setNotice('Password changed. Sign in with your new password.');
+          setResetting(false);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="login-page">
@@ -38,6 +58,7 @@ export default function LoginPage() {
         <p className="login-sub">Sign in with your FoTI Lecturer or Admin account.</p>
 
         {error && <div className="alert alert-error">{error}</div>}
+        {notice && <div className="alert alert-success">{notice}</div>}
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
@@ -45,6 +66,7 @@ export default function LoginPage() {
             <input
               className="input"
               type="email"
+              autoComplete="username"
               value={email}
               onChange={e => setEmail(e.target.value)}
               placeholder="you@foundationsoftourism.com"
@@ -57,6 +79,7 @@ export default function LoginPage() {
             <input
               className="input"
               type="password"
+              autoComplete="current-password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -72,6 +95,15 @@ export default function LoginPage() {
             {loading ? 'Signing in…' : 'Sign In →'}
           </button>
         </form>
+
+        <button
+          className="btn btn-outline"
+          style={{ width: '100%', justifyContent: 'center', marginTop: 12 }}
+          type="button"
+          onClick={() => setResetting(true)}
+        >
+          Forgot password?
+        </button>
 
         <p style={{ marginTop: 20, fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
           Access restricted to FoTI Lecturers and Administrators only.
