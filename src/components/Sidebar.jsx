@@ -9,6 +9,7 @@ export default function Sidebar({ active, onNavigate, onLogout, profile, pending
     { id: 'users',     icon: '👥',  label: 'Users' },
     { id: 'bookings',  icon: '📅',  label: 'Bookings' },
     ...(isSuperAdmin ? [{ id: 'staff', icon: '🛡️', label: 'Staff' }] : []),
+    { id: 'visits',    icon: '📈',  label: 'Website Visits' },
     { id: 'activity',  icon: '⚡',  label: 'Activity Log' },
   ];
 

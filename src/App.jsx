@@ -9,6 +9,7 @@ import StudentsPage from './pages/StudentsPage';
 import UsersPage from './pages/UsersPage';
 import BookingsPage from './pages/BookingsPage';
 import ActivityPage from './pages/ActivityPage';
+import VisitsPage from './pages/VisitsPage';
 import StaffPage from './pages/StaffPage';
 import VerificationsPage from './pages/VerificationsPage';
 import Sidebar from './components/Sidebar';
@@ -256,6 +257,7 @@ export default function App() {
     bookings:  <BookingsPage />,
     staff:     <StaffPage profile={profile} />,
     activity:  <ActivityPage />,
+    visits:    <VisitsPage />,
   };
 
   const titles = {
@@ -267,6 +269,7 @@ export default function App() {
     bookings:  'Bookings',
     staff:     'Staff Management',
     activity:  'Activity Log',
+    visits:    'Website Visits',
   };
 
   const roleLabel = profile?.role === 'super_admin' ? 'Super Admin' : profile?.role === 'admin' ? 'Admin' : 'Lecturer';
