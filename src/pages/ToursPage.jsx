@@ -50,7 +50,7 @@ const STAY_TYPES = [
 ];
 
 // What FoTI takes per provider type (COMMISSION_RATES in the mobile app)
-const COMMISSION_RATES = { tour_company: 0.12, hotel: 0.14, student: 0.06 };
+const COMMISSION_RATES = { tour_company: 0.10, hotel: 0.10, student: 0.05 };
 
 const isStay = (t) => t.listingType === 'stay';
 const priceUnit = (t) => (t.priceUnit === 'night' || isStay(t) ? '/night' : '/pax');
